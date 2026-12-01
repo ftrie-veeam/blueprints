@@ -1,0 +1,44 @@
+kind: Policy
+apiVersion: config.kio.kasten.io/v1alpha1
+metadata:
+  name: k10-disaster-recovery-policy
+  namespace: kasten-io
+spec:
+  frequency: "@daily"
+  backupWindow:
+    start:
+      hour: 0
+      minute: 0
+    end:
+      hour: 2
+      minute: 0
+  retention:
+    daily: 7
+  selector:
+    matchExpressions:
+      - key: k10.kasten.io/appNamespace
+        operator: In
+        values:
+          - kasten-io
+  actions:
+    - action: backup
+      backupParameters:
+        filters: {}
+        profile:
+          name: veeam-s3
+          namespace: kasten-io
+    - action: export
+      exportParameters:
+        frequency: "@daily"
+        profile:
+          name: veeam-s3
+          namespace: kasten-io
+        exportData:
+          enabled: true
+      retention: {}
+  createdBy: kasten-io:controllermanager-svc
+  modifiedBy: kasten-io:controllermanager-svc
+  lastModifyHash: 2121097088
+  kdrSnapshotConfiguration:
+    takeLocalCatalogSnapshot: true
+    exportCatalogSnapshot: true
