@@ -1,0 +1,22 @@
+kind: Profile
+apiVersion: config.kio.kasten.io/v1alpha1
+metadata:
+  name: veeam-s3
+  namespace: kasten-io
+spec:
+  locationSpec:
+    type: ObjectStore
+    objectStore:
+      endpoint: https://10.8.13.10
+      name: veeam-s3
+      objectStoreType: S3
+      region: us-east-1
+      skipSSLVerify: true
+    credential:
+      secretType: AwsAccessKey
+      secret:
+        apiVersion: v1
+        kind: secret
+        name: k10secret-veeam-s3
+        namespace: kasten-io
+  type: Location
