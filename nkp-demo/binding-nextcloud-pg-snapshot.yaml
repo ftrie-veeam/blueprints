@@ -29,6 +29,3 @@ spec:
           operator: In
           values:
             - nextcloud
-status:
-  validation: Success
-  observedGeneration: 1
