@@ -30,6 +30,3 @@ spec:
           values:
             - nextcloud
   disabled: true
-status:
-  validation: Success
-  observedGeneration: 1
