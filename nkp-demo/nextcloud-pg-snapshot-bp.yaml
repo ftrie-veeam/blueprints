@@ -1,0 +1,75 @@
+kind: Blueprint
+apiVersion: cr.kanister.io/v1alpha1
+metadata:
+  name: nextcloud-pg-snapshot-bp
+  namespace: kasten-io
+actions:
+  backupPrehook:
+    name: ""
+    kind: ""
+    phases:
+      - func: KubeExec
+        name: checkpoint
+        args:
+          command:
+            - bash
+            - -o
+            - errexit
+            - -c
+            - >
+              # Bitnami mounts the admin password as a file
+              (auth.usePasswordFiles=true).
+
+              if [ -n "${POSTGRES_POSTGRES_PASSWORD_FILE:-}" ]; then
+                export PGPASSWORD="$(cat "$POSTGRES_POSTGRES_PASSWORD_FILE")"
+              else
+                export PGPASSWORD="${POSTGRES_POSTGRES_PASSWORD:-}"
+              fi
+
+              psql -h 127.0.0.1 -p "${POSTGRESQL_PORT_NUMBER:-5432}" -U postgres
+              -d postgres \
+                   -v ON_ERROR_STOP=1 -tAc "CHECKPOINT;"
+              echo "PostgreSQL CHECKPOINT done"
+          container: postgresql
+          namespace: "{{ .StatefulSet.Namespace }}"
+          pod: "{{ index .StatefulSet.Pods 0 }}"
+  restorePosthook:
+    name: ""
+    kind: ""
+    phases:
+      - func: WaitV2
+        name: waitForPostgresReady
+        args:
+          conditions:
+            anyOf:
+              - condition: '{{ range .status.conditions }}{{ if and (eq .type "Ready") (eq
+                  .status "True") }}true{{ end }}{{ end }}'
+                objectReference:
+                  apiVersion: v1
+                  group: ""
+                  name: "{{ .StatefulSet.Name }}-0"
+                  namespace: "{{ .StatefulSet.Namespace }}"
+                  resource: pods
+          timeout: 600s
+      - func: KubeExec
+        name: verifyPostgres
+        args:
+          command:
+            - bash
+            - -o
+            - errexit
+            - -c
+            - >
+              if [ -n "${POSTGRES_POSTGRES_PASSWORD_FILE:-}" ]; then
+                export PGPASSWORD="$(cat "$POSTGRES_POSTGRES_PASSWORD_FILE")"
+              else
+                export PGPASSWORD="${POSTGRES_POSTGRES_PASSWORD:-}"
+              fi
+
+              psql -h 127.0.0.1 -p "${POSTGRESQL_PORT_NUMBER:-5432}" -U postgres
+              \
+                   -d "$POSTGRES_DATABASE" -v ON_ERROR_STOP=1 -tAc "SELECT 1;"
+              echo "PostgreSQL restored and healthy"
+          container: postgresql
+          namespace: "{{ .StatefulSet.Namespace }}"
+          pod: "{{ .StatefulSet.Name }}-0"
