@@ -1,0 +1,34 @@
+kind: BlueprintBinding
+apiVersion: config.kio.kasten.io/v1alpha1
+metadata:
+  name: nextcloud-pg-snapshot
+  namespace: kasten-io
+spec:
+  blueprintRef:
+    name: nextcloud-pg-snapshot-bp
+    namespace: kasten-io
+  resources:
+    matchAll:
+      - type:
+          operator: In
+          values:
+            - group: apps
+              resource: statefulsets
+      - labels:
+          key: app.kubernetes.io/name
+          operator: In
+          values:
+            - postgresql
+      - labels:
+          key: app.kubernetes.io/component
+          operator: In
+          values:
+            - primary
+      - labels:
+          key: app.kubernetes.io/instance
+          operator: In
+          values:
+            - nextcloud
+status:
+  validation: Success
+  observedGeneration: 1
