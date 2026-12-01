@@ -1,0 +1,142 @@
+kind: Blueprint
+apiVersion: cr.kanister.io/v1alpha1
+metadata:
+  name: nextcloud-pgdump-bp
+  namespace: kasten-io
+actions:
+  backup:
+    name: ""
+    kind: StatefulSet
+    outputArtifacts:
+      pgDump:
+        keyValue:
+          backupLocation: "{{ .Phases.pgDump.Output.backupLocation }}"
+    phases:
+      - func: KubeTask
+        name: pgDump
+        args:
+          command:
+            - bash
+            - -o
+            - errexit
+            - -o
+            - pipefail
+            - -c
+            - >
+              NS="{{ .StatefulSet.Namespace }}"
+
+              POD="{{ index .StatefulSet.Pods 0 }}"
+
+              BACKUP_LOCATION="pg_backups/${NS}/{{ .StatefulSet.Name }}/{{
+              toDate "2006-01-02T15:04:05.999999999Z07:00" .Time | date
+              "2006-01-02T15:04:05Z07:00" }}/db.dump"
+
+
+              echo "Dumping database from ${NS}/${POD} to ${BACKUP_LOCATION}"
+
+              kubectl exec -n "$NS" "$POD" -c postgresql -- bash -c '
+                set -e
+                if [ -n "${POSTGRES_POSTGRES_PASSWORD_FILE:-}" ]; then
+                  export PGPASSWORD="$(cat "$POSTGRES_POSTGRES_PASSWORD_FILE")"
+                else
+                  export PGPASSWORD="${POSTGRES_POSTGRES_PASSWORD:-}"
+                fi
+                echo "pg_dump of database ${POSTGRES_DATABASE}" >&2
+                exec pg_dump -h 127.0.0.1 -p "${POSTGRESQL_PORT_NUMBER:-5432}" -U postgres \
+                     -d "${POSTGRES_DATABASE}" -Fc --no-owner --no-acl' \
+              | kando location push --profile '{{ toJson .Profile }}' --path
+              "${BACKUP_LOCATION}" -
+
+
+              kando output backupLocation "${BACKUP_LOCATION}"
+
+              echo "pg_dump finished"
+          image: ghcr.io/kastenhq/blueprint-ai/kasten-tools:9.0.10
+          namespace: kasten-io
+  delete:
+    name: ""
+    kind: ""
+    inputArtifactNames:
+      - pgDump
+    phases:
+      - func: KubeTask
+        name: deleteDump
+        args:
+          command:
+            - bash
+            - -o
+            - errexit
+            - -o
+            - pipefail
+            - -c
+            - |
+              kando location delete --profile '{{ toJson .Profile }}' \
+                --path '{{ .ArtifactsIn.pgDump.KeyValue.backupLocation }}'
+          image: ghcr.io/kastenhq/blueprint-ai/kasten-tools:9.0.10
+          namespace: kasten-io
+  restore:
+    name: ""
+    kind: StatefulSet
+    inputArtifactNames:
+      - pgDump
+    phases:
+      - func: KubeTask
+        name: pgRestore
+        args:
+          command:
+            - bash
+            - -o
+            - errexit
+            - -o
+            - pipefail
+            - -c
+            - >
+              NS="{{ .StatefulSet.Namespace }}"
+
+              STS="{{ .StatefulSet.Name }}"
+
+              BACKUP_LOCATION="{{ .ArtifactsIn.pgDump.KeyValue.backupLocation
+              }}"
+
+              DEADLINE=$(( $(date +%s) + 900 ))
+
+
+              # Wait until the restored PostgreSQL accepts connections.
+
+              until POD=$(kubectl get pod -n "$NS" "${STS}-0" \
+                        -o jsonpath='{.metadata.name}' --ignore-not-found 2>/dev/null) \
+                    && [ -n "$POD" ] \
+                    && kubectl exec -n "$NS" "$POD" -c postgresql -- \
+                         pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "ERROR: PostgreSQL not ready"; exit 1; }
+                echo "waiting for PostgreSQL..."; sleep 10
+              done
+
+
+              echo "Restoring ${BACKUP_LOCATION} into ${NS}/${POD}"
+
+              kando location pull --profile '{{ toJson .Profile }}' --path
+              "${BACKUP_LOCATION}" - \
+
+              | kubectl exec -i -n "$NS" "$POD" -c postgresql -- bash -c '
+                set -eo pipefail
+                if [ -n "${POSTGRES_POSTGRES_PASSWORD_FILE:-}" ]; then
+                  export PGPASSWORD="$(cat "$POSTGRES_POSTGRES_PASSWORD_FILE")"
+                else
+                  export PGPASSWORD="${POSTGRES_POSTGRES_PASSWORD:-}"
+                fi
+                DB="${POSTGRES_DATABASE}"
+                OWNER="${POSTGRES_USER:-postgres}"
+                PORT="${POSTGRESQL_PORT_NUMBER:-5432}"
+                PSQL="psql -h 127.0.0.1 -p $PORT -U postgres -d postgres -v ON_ERROR_STOP=1 -q"
+
+                $PSQL -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE);"
+                $PSQL -c "CREATE DATABASE \"$DB\" OWNER \"$OWNER\";"
+                # pg_restore reads the custom-format dump from stdin.
+                pg_restore -h 127.0.0.1 -p "$PORT" -U postgres -d "$DB" \
+                           --no-owner --role="$OWNER" --exit-on-error
+                TABLES=$(psql -h 127.0.0.1 -p "$PORT" -U postgres -d "$DB" -tAc \
+                         "SELECT count(*) FROM pg_tables WHERE schemaname = current_schema();")
+                echo "Restore of $DB finished, tables: $TABLES"'
+          image: ghcr.io/kastenhq/blueprint-ai/kasten-tools:9.0.10
+          namespace: kasten-io
