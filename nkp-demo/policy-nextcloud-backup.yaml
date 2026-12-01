@@ -1,0 +1,41 @@
+apiVersion: config.kio.kasten.io/v1alpha1
+kind: Policy
+metadata:
+  name: nextcloud-backup
+  namespace: kasten-io
+spec:
+  comment: ""
+  frequency: "@onDemand"
+  paused: false
+  actions:
+    - action: backup
+      backupParameters:
+        profile:
+          name: veeam-s3
+          namespace: kasten-io
+        hooks:
+          preHook:
+            blueprint: nextcloud-bp
+            actionName: maintenanceOn
+          onSuccess:
+            blueprint: nextcloud-bp
+            actionName: maintenanceOff
+          onFailure:
+            blueprint: nextcloud-bp
+            actionName: maintenanceOff
+    - action: export
+      exportParameters:
+        frequency: "@onDemand"
+        profile:
+          name: veeam-s3
+          namespace: kasten-io
+        exportData:
+          enabled: true
+  retention: null
+  selector:
+    matchExpressions:
+      - key: k10.kasten.io/appNamespace
+        operator: In
+        values:
+          - nextcloud
+  subFrequency: null
