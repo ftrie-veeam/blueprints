@@ -1,0 +1,32 @@
+kind: BlueprintBinding
+apiVersion: config.kio.kasten.io/v1alpha1
+metadata:
+  name: nextcloud-app
+  namespace: kasten-io
+spec:
+  blueprintRef:
+    name: nextcloud-bp
+    namespace: kasten-io
+  resources:
+    matchAll:
+      - type:
+          operator: In
+          values:
+            - group: apps
+              resource: deployments
+      - labels:
+          operator: In
+          key: app.kubernetes.io/name
+          values:
+            - nextcloud
+      - labels:
+          operator: In
+          key: app.kubernetes.io/component
+          values:
+            - app
+      - labels:
+          operator: In
+          key: app.kubernetes.io/instance
+          values:
+            - nextcloud
+    matchAny: []
