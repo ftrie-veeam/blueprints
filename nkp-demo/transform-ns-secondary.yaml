@@ -1,0 +1,17 @@
+kind: TransformSet
+apiVersion: config.kio.kasten.io/v1alpha1
+metadata:
+  name: nextcloud-strip-nkp-federation-labels
+  namespace: kasten-io
+spec:
+  comment: Remove Kommander/KubeFed labels from the nextcloud namespace on restore
+  transforms:
+    - subject:
+        name: nextcloud
+        resource: namespaces
+      name: strip-ns-federation-labels
+      json:
+        - op: remove
+          path: /metadata/labels/kommander.d2iq.io~1managed-by-kind
+        - op: remove
+          path: /metadata/labels/kubefed.io~1managed
