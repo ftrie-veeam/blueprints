@@ -111,13 +111,22 @@ actions:
               # 1) Wait for PostgreSQL to accept connections (it may still be in
               crash recovery).
 
-              until PG_POD=$(kubectl get pod -n "$NS" \
-                        -l app.kubernetes.io/name=postgresql,app.kubernetes.io/component=primary \
-                        --field-selector=status.phase=Running \
-                        -o jsonpath='{.items[0].metadata.name}' 2>/dev/null) \
-                    && [ -n "$PG_POD" ] \
-                    && kubectl exec -n "$NS" "$PG_POD" -c postgresql -- \
-                         pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; do
+              echo "Namespace: $NS"
+
+              pg_ready() {
+                PG_POD=$(kubectl get pod -n "$NS" \
+                  -l app.kubernetes.io/name=postgresql,app.kubernetes.io/component=primary \
+                  --field-selector=status.phase=Running \
+                  -o jsonpath='{.items[*].metadata.name}' 2>&1) \
+                  || { echo "  kubectl get pod failed: $PG_POD"; return 1; }
+                PG_POD=${PG_POD%% *}
+                [ -n "$PG_POD" ] || { echo "  no running pod with postgresql/primary labels in $NS"; return 1; }
+                OUT=$(kubectl exec -n "$NS" "$PG_POD" -c postgresql -- \
+                        pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres 2>&1) \
+                  || { echo "  $PG_POD: $OUT"; return 1; }
+              }
+
+              until pg_ready; do
                 [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "ERROR: PostgreSQL not ready"; exit 1; }
                 echo "waiting for PostgreSQL..."; sleep 10
               done
