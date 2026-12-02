@@ -107,7 +107,7 @@ actions:
                         -o jsonpath='{.metadata.name}' --ignore-not-found 2>/dev/null) \
                     && [ -n "$POD" ] \
                     && kubectl exec -n "$NS" "$POD" -c postgresql -- \
-                         pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; do
+                         pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres >/dev/null 2>&1; do
                 [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "ERROR: PostgreSQL not ready"; exit 1; }
                 echo "waiting for PostgreSQL..."; sleep 10
               done
